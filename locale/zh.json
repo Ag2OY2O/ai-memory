@@ -1,0 +1,33 @@
+{
+  "display": {
+    "title": "ai-memory",
+    "description": "Markdown 事实源 + 混合检索 + 仿生遗忘的记忆插件"
+  },
+  "config": {
+    "memoryRoot": {
+      "label": "记忆根目录",
+      "hint": "记忆文件存放位置，留空则用默认值"
+    },
+    "autoCommit": {
+      "label": "自动提交",
+      "hint": "写入后自动 git commit"
+    },
+    "autoInitGit": {
+      "label": "自动初始化 git",
+      "hint": "目录为空时自动 git init"
+    },
+    "idleMinutes": {
+      "label": "空闲触发（分钟）",
+      "hint": "会话空闲多久后自动蒸馏，默认 14"
+    },
+    "topK": {
+      "label": "检索返回条数",
+      "hint": "每次检索返回多少条记忆"
+    }
+  },
+  "status": {
+    "indexing": "正在建索引…",
+    "ready": "就绪",
+    "noMemories": "记忆库是空的"
+  }
+}

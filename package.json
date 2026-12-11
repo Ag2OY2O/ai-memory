@@ -1,0 +1,77 @@
+{
+  "name": "ai-memory",
+  "version": "0.1.0",
+  "description": "给 AI 助手用的长期记忆：Markdown 存储、混合检索、自动遗忘与整理",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./core": {
+      "default": "./lib/core/index.js"
+    },
+    "./doctor": {
+      "default": "./lib/doctor/index.js"
+    },
+    "./mood": {
+      "default": "./lib/mood/index.js"
+    },
+    "./panel": {
+      "default": "./lib/panel/index.js"
+    },
+    "./graph": {
+      "default": "./lib/graph/index.js"
+    },
+    "./cli": {
+      "default": "./lib/cli/index.js"
+    },
+    "./dsh": {
+      "default": "./lib/dsh/index.js"
+    }
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "dsh-plugin.json",
+    "locale",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {},
+  "optionalDependencies": {
+    "@lancedb/lancedb": "^0.41.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0",
+    "@types/node": "^22.10.0"
+  },
+  "engines": {
+    "node": "^22.19 || >=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "doctor": "node lib/doctor/index.js"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "onnxruntime-node",
+      "protobufjs",
+      "sharp"
+    ]
+  },
+  "bin": {
+    "ai-memory": "./lib/cli/main.js",
+    "aimem": "./lib/cli/main.js"
+  },
+  "author": ""
+}

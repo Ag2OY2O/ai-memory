@@ -1,0 +1,45 @@
+{
+  "$schema": "https://raw.githubusercontent.com/T-Auto/dsh-std/main/packages/manifest/schema/dsh-plugin-0.15.schema.json",
+  "manifestVersion": "0.15",
+  "id": "ai-memory",
+  "name": "ai-memory",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "facets": {
+    "host": {
+      "entry": "lib/index.js",
+      "apiVersion": "v1alpha1"
+    }
+  },
+  "requires": {
+    "contracts": [
+      {
+        "apiVersion": "tools.dsh/v1alpha1",
+        "kind": "Tool"
+      }
+    ]
+  },
+  "permissions": [
+    {
+      "name": "ai-memory.fs.read",
+      "scope": "workspace-read",
+      "reason": "读取记忆目录中的 Markdown 文件"
+    },
+    {
+      "name": "ai-memory.fs.write",
+      "scope": "workspace-write",
+      "reason": "写入记忆 Markdown 与索引数据库"
+    }
+  ],
+  "contributes": {
+    "x-display": [
+      {
+        "title": "ai-memory",
+        "description": "Markdown 事实源 + 混合检索 + 仿生遗忘的记忆插件",
+        "locales": [
+          "locale/zh.json"
+        ]
+      }
+    ]
+  }
+}

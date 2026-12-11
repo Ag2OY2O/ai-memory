@@ -1,0 +1,27 @@
+
+
+# 密钥配置（绝不进版本库）
+.env
+.env.local
+.env.*.local
+.env.bak-*
+
+# 依赖与构建产物
+node_modules/
+lib/
+
+# 临时与暂存区（一次性脚本、待清理的废弃依赖等）
+.dsh-tmp/
+.audit/
+.index/
+
+# 设计 / 开发文档（不随开源分发）
+docs/
+待办.md
+
+# 插件运行数据（含模型密钥、位置记忆、锁与维护信号）
+data/
+.maintenance.json
+.maintenance-buffer.jsonl
+.harness.lock
+.ai-memory-locations.json

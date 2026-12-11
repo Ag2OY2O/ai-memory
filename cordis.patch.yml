@@ -1,0 +1,34 @@
+# ai-memory bundle patch
+# 每个组件有独立 id，可在 profile 里单独 disabled。
+# 默认启用：core（没有它就没记忆）、doctor（任何时候都能体检）
+# opt-in：mood（心情）、panel（可视化配置）、graph（图谱视图）
+- insert:
+    - id: ai-memory-core
+      name: ai-memory/core
+      config:
+        memoryRoot: ''
+        autoCommit: true
+        autoInitGit: true
+        maxChunkChars: 2000
+        search:
+          topK: 8
+          poolSize: 20
+          useVector: true
+          useRuleRerank: true
+          minVectorScore: 0.55
+    - id: ai-memory-doctor
+      name: ai-memory/doctor
+      config:
+        autoInstall: false
+    - id: ai-memory-mood
+      name: ai-memory/mood
+      disabled: true
+      config:
+        enabled: false
+        styleOnly: true
+    - id: ai-memory-panel
+      name: ai-memory/panel
+      disabled: true
+    - id: ai-memory-graph
+      name: ai-memory/graph
+      disabled: true
