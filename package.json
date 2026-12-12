@@ -1,5 +1,5 @@
 {
-  "name": "ai-memory",
+  "name": "@ag2o/ai-memory",
   "version": "0.1.0",
   "description": "给 AI 助手用的长期记忆：Markdown 存储、混合检索、自动遗忘与整理",
   "license": "Apache-2.0",

@@ -21,11 +21,18 @@
 ## 安装
 
 ```bash
-pnpm install
-pnpm build
+npm i @ag2o/ai-memory
 ```
 
-要求 Node.js 20+。唯一的可选依赖是 LanceDB（用于语义检索）；没装也能用，会自动退回纯关键词检索。
+或者从源码构建：
+
+```bash
+git clone https://github.com/Ag2OY2O/ai-memory
+cd ai-memory
+pnpm install && pnpm build
+```
+
+要求 Node.js 22.19+ 或 24+。唯一的可选依赖是 LanceDB（用于语义检索）；没装也能用，会自动退回纯关键词检索。
 
 ## 快速开始
 
