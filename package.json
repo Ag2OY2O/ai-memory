@@ -73,5 +73,14 @@
     "ai-memory": "./lib/cli/main.js",
     "aimem": "./lib/cli/main.js"
   },
-  "author": ""
+  "author": "Ag2OY2O",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ag2OY2O/ai-memory.git"
+  },
+  "homepage": "https://github.com/Ag2OY2O/ai-memory#readme",
+  "bugs": {
+    "url": "https://github.com/Ag2OY2O/ai-memory/issues"
+  },
+  "keywords": ["ai", "memory", "agent", "markdown", "retrieval", "rag"]
 }
