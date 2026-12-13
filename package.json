@@ -1,6 +1,6 @@
 {
   "name": "@ag2o/ai-memory",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "给 AI 助手用的长期记忆：Markdown 存储、混合检索、自动遗忘与整理",
   "license": "Apache-2.0",
   "type": "module",
@@ -82,5 +82,12 @@
   "bugs": {
     "url": "https://github.com/Ag2OY2O/ai-memory/issues"
   },
-  "keywords": ["ai", "memory", "agent", "markdown", "retrieval", "rag"]
+  "keywords": [
+    "ai",
+    "memory",
+    "agent",
+    "markdown",
+    "retrieval",
+    "rag"
+  ]
 }
