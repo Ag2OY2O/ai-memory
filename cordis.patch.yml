@@ -9,7 +9,8 @@
         memoryRoot: ''
         autoCommit: true
         autoInitGit: true
-        maxChunkChars: 2000
+        chunk:
+          maxChars: 2000
         search:
           topK: 8
           poolSize: 20
@@ -18,8 +19,6 @@
           minVectorScore: 0.55
     - id: ai-memory-doctor
       name: ai-memory/doctor
-      config:
-        autoInstall: false
     - id: ai-memory-mood
       name: ai-memory/mood
       disabled: true

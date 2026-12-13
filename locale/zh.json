@@ -16,7 +16,7 @@
       "label": "自动初始化 git",
       "hint": "目录为空时自动 git init"
     },
-    "idleMinutes": {
+    "idleDistillMinutes": {
       "label": "空闲触发（分钟）",
       "hint": "会话空闲多久后自动蒸馏，默认 14"
     },
