@@ -1,6 +1,6 @@
 {
   "name": "@ag2o/ai-memory",
-  "version": "0.1.1",
+  "version": "0.1.1-rc2",
   "description": "给 AI 助手用的长期记忆：Markdown 存储、混合检索、自动遗忘与整理",
   "license": "Apache-2.0",
   "type": "module",
@@ -61,17 +61,10 @@
     "test": "vitest run",
     "doctor": "node lib/doctor/index.js"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild",
-      "onnxruntime-node",
-      "protobufjs",
-      "sharp"
-    ]
-  },
+
   "bin": {
-    "ai-memory": "./lib/cli/main.js",
-    "aimem": "./lib/cli/main.js"
+    "ai-memory": "lib/cli/main.js",
+    "aimem": "lib/cli/main.js"
   },
   "author": "Ag2OY2O",
   "repository": {
