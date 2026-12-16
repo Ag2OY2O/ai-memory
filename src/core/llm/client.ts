@@ -18,6 +18,12 @@ export interface TokenUsage {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
+  /**
+   * 命中 provider 前缀缓存的 prompt token。
+   * undefined = 该 provider 没报缓存信息（与「报了 0」区分开：
+   * 前者是不知道，后者是确实一次没命中）。
+   */
+  cachedTokens?: number;
 }
 
 /** 粗估 token（不引 tokenizer 依赖，宁可高估） */
@@ -38,6 +44,63 @@ export function estimateTokens(text: string): number {
     }
   }
   return Math.ceil(cjk + other / 4);
+}
+
+/** 取非负有限数字；不符合就当「没报」 */
+function nonNegNumber(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
+}
+
+/** provider usage 的各方言字段 */
+interface RawUsage {
+  prompt_tokens?: unknown;
+  completion_tokens?: unknown;
+  total_tokens?: unknown;
+  input_tokens?: unknown;
+  output_tokens?: unknown;
+  prompt_tokens_details?: unknown;
+  prompt_cache_hit_tokens?: unknown;
+  cache_read_input_tokens?: unknown;
+  cache_creation_input_tokens?: unknown;
+}
+
+/**
+ * 解析一次调用的真实用量，覆盖三种常见方言（同一信息源：全库只此一处解析）：
+ * - OpenAI 兼容：prompt_tokens / completion_tokens / total_tokens（+ prompt_tokens_details.cached_tokens）
+ * - DeepSeek：prompt_cache_hit_tokens / prompt_cache_miss_tokens
+ * - Anthropic：input_tokens / output_tokens / cache_read_input_tokens
+ * 一个数字都没有时返回 undefined——表示「没报」，与「报了 0」是两件事。
+ */
+export function parseUsage(raw: unknown): TokenUsage | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const u = raw as RawUsage;
+  const details = u.prompt_tokens_details;
+  const cachedFromDetails = details && typeof details === 'object'
+    ? nonNegNumber((details as { cached_tokens?: unknown }).cached_tokens)
+    : undefined;
+  const rawPrompt = nonNegNumber(u.prompt_tokens);
+  const inputTokens = nonNegNumber(u.input_tokens);
+  const cacheRead = nonNegNumber(u.cache_read_input_tokens);
+  const cacheWrite = nonNegNumber(u.cache_creation_input_tokens);
+  // Anthropic 的 input_tokens 不含缓存部分（cache_read / cache_creation 是独立字段）。
+  // 把两者并进输入总量，promptTokens 才在各方言下都表示「含缓存的输入总量」，
+  // 否则 uncached = totalTokens - cachedTokens 在 Anthropic 下会算少。
+  const prompt = rawPrompt ?? (inputTokens !== undefined
+    ? inputTokens + (cacheRead ?? 0) + (cacheWrite ?? 0)
+    : undefined);
+  const completion = nonNegNumber(u.completion_tokens) ?? nonNegNumber(u.output_tokens);
+  const total = nonNegNumber(u.total_tokens);
+  const cached = cachedFromDetails
+    ?? nonNegNumber(u.prompt_cache_hit_tokens)
+    ?? cacheRead;
+  if (prompt === undefined && completion === undefined && total === undefined) return undefined;
+  const p = prompt ?? 0;
+  const c = completion ?? 0;
+  const t = total ?? (p + c);
+  const out: TokenUsage = { promptTokens: p, completionTokens: c, totalTokens: t };
+  // 命中量不可能超过总量；方言偶有倒挂，夹紧以免账本出现负的未命中量
+  if (cached !== undefined) out.cachedTokens = Math.min(cached, t);
+  return out;
 }
 
 /**
@@ -72,7 +135,9 @@ async function postJsonRaw(
       return { ok: false, error: `HTTP ${res.status}: ${text.slice(0, 200)}`, status: res.status };
     }
     try {
-      return { ok: true, data: JSON.parse(text) };
+      const data = JSON.parse(text) as { usage?: unknown };
+      // usage 提到返回值顶层：guardedFetch 只认这一层，放在 data 里等于没报账
+      return { ok: true, data, usage: parseUsage(data?.usage) };
     } catch {
       return { ok: false, error: `响应不是 JSON: ${text.slice(0, 120)}`, status: res.status };
     }
@@ -176,19 +241,15 @@ export async function chat(
 
   const j = r.data as {
     choices?: Array<{ message?: { content?: string; tool_calls?: unknown[] } }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
   };
   const msg = j.choices?.[0]?.message;
   if (!msg) return { ok: false, error: '响应里没有 choices[0].message' };
 
+  // usage 已由 postJson 统一解析（parseUsage），此处不再二次解析
   return {
     ok: true,
     data: { content: msg.content ?? '', toolCalls: msg.tool_calls },
-    usage: j.usage ? {
-      promptTokens: j.usage.prompt_tokens ?? 0,
-      completionTokens: j.usage.completion_tokens ?? 0,
-      totalTokens: j.usage.total_tokens ?? 0,
-    } : undefined,
+    usage: r.usage,
   };
 }
 
@@ -332,7 +393,6 @@ export async function decide(
       probabilities?: Record<string, number>;
       confidence?: number;
     }>;
-    usage?: { input_tokens?: number; output_tokens?: number };
   };
 
   if (!j.answers || typeof j.answers !== 'object') {
@@ -348,15 +408,8 @@ export async function decide(
     confidence: a.confidence ?? 0,
   }));
 
-  return {
-    ok: true,
-    data: answers,
-    usage: j.usage ? {
-      promptTokens: j.usage.input_tokens ?? 0,
-      completionTokens: j.usage.output_tokens ?? 0,
-      totalTokens: j.usage.input_tokens ?? 0,
-    } : undefined,
-  };
+  // 旧实现把 totalTokens 记成 input_tokens（丢掉了输出），现统一走 parseUsage
+  return { ok: true, data: answers, usage: r.usage };
 }
 
 // ─────────────────────────────────────────────

@@ -19,6 +19,12 @@ export interface AccountUsage {
   calls: number;
   /** 累计 token（入参估算或响应返回，取较大者） */
   totalTokens: number;
+  /**
+   * 累计命中 provider 前缀缓存的 prompt token（只有 provider 真报了才累加）。
+   * 未命中的部分 = totalTokens - cachedTokens，含输出 token。
+   * 老账本没有这个字段，normalize 补 0。
+   */
+  cachedTokens: number;
   /** 各模型调用分布：label → 次数（供设置页显示） */
   byModel: Record<string, number>;
 }
@@ -92,6 +98,12 @@ export interface UsageSummary {
     date: string;
     calls: number;
     totalTokens: number;
+    /** 命中前缀缓存的 token（provider 已报） */
+    cachedTokens: number;
+    /** 未命中部分 = totalTokens - cachedTokens（含输出 token） */
+    uncachedTokens: number;
+    /** 命中率 0..1；totalTokens 为 0 时为 0 */
+    cacheHitRate: number;
     byModel: Array<{ model: string; calls: number }>;
     /** 是否熔断中 */
     meltdown: { active: boolean; untilIso: string | null; reason: string } | null;
@@ -107,7 +119,7 @@ export function localDate(d: Date = new Date()): string {
 }
 
 function emptyAccount(date: string): AccountUsage {
-  return { date, calls: 0, totalTokens: 0, byModel: {} };
+  return { date, calls: 0, totalTokens: 0, cachedTokens: 0, byModel: {} };
 }
 
 function emptyMeltdown(): MeltdownState {
@@ -143,6 +155,7 @@ function normalize(raw: unknown): UsageFile {
         date: typeof a.date === 'string' && a.date ? a.date : base.accounts[k].date,
         calls: Number.isFinite(a.calls) ? Number(a.calls) : 0,
         totalTokens: Number.isFinite(a.totalTokens) ? Number(a.totalTokens) : 0,
+        cachedTokens: Number.isFinite(a.cachedTokens) ? Number(a.cachedTokens) : 0,
         byModel: a.byModel && typeof a.byModel === 'object' ? { ...a.byModel } : {},
       };
     }
@@ -293,11 +306,28 @@ export class UsageLedger {
     });
   }
 
-  /** 补充真实 token（响应里有 usage 时用于校正估算，只增不减） */
-  async addTokens(account: AccountKind, tokens: number): Promise<void> {
-    if (!(tokens > 0)) return;
+  /**
+   * 用响应里的真实用量校正估算（只增不减）。
+   * cachedTokens 是 provider 上报的实测值，比估算值可信；
+   * 它和 totalTokens 必须一起推进，否则会出现「命中量 > 总量」的负未命中量。
+   * 所以不变量 cachedTokens <= totalTokens 由本层统一保证，任何调用方都绕不过去。
+   */
+  async addTokens(
+    account: AccountKind,
+    tokens: number,
+    opts: { cachedTokens?: number } = {},
+  ): Promise<void> {
+    const addCached = Math.max(0, opts.cachedTokens ?? 0);
+    if (!(tokens > 0) && addCached === 0) return;
     await this.mutate(file => {
-      file.accounts[account].totalTokens += tokens;
+      const a = file.accounts[account];
+      if (tokens > 0) a.totalTokens += tokens;
+      if (addCached > 0) {
+        a.cachedTokens += addCached;
+        // 估算值可能比实测命中量还小（估算偏保守、cached 来自 provider）。
+        // 此时把总量顶到命中量，而不是削掉命中量 —— 削掉等于丢实测数据。
+        if (a.totalTokens < a.cachedTokens) a.totalTokens = a.cachedTokens;
+      }
     });
   }
 
@@ -360,11 +390,17 @@ export class UsageLedger {
         const a = file.accounts[k];
         const m = file.meltdown[k];
         const active = !!(m.until && m.until > now);
+        // 写入层已保证 cached <= total；这里读时再夹一次是兜底，
+        // 防账本文件被手改或旧数据异常导致命中率算成负数
+        const cached = Math.min(a.cachedTokens, a.totalTokens);
         return {
           account: k,
           date: a.date,
           calls: a.calls,
           totalTokens: a.totalTokens,
+          cachedTokens: cached,
+          uncachedTokens: a.totalTokens - cached,
+          cacheHitRate: a.totalTokens > 0 ? cached / a.totalTokens : 0,
           byModel: Object.entries(a.byModel)
             .map(([model, calls]) => ({ model, calls }))
             .sort((x, y) => y.calls - x.calls),

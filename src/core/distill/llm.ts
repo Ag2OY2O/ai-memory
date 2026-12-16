@@ -30,7 +30,8 @@ export interface LlmResult {
   ok: boolean;
   content: string;
   error?: string;
-  usage?: { promptTokens?: number; completionTokens?: number };
+  /** usage 一路从 provider 上溯，cachedTokens 用于观测前缀缓存命中率 */
+  usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number; cachedTokens?: number };
 }
 
 /**
@@ -128,12 +129,17 @@ export async function callLlm(
     return { ok: false, content: '', error: r.error };
   }
 
+  const u = r.usage;
   return {
     ok: true,
     content: r.data.content,
-    usage: r.usage ? {
-      promptTokens: r.usage.promptTokens,
-      completionTokens: r.usage.completionTokens,
+    usage: u ? {
+      promptTokens: u.promptTokens,
+      completionTokens: u.completionTokens,
+      totalTokens: u.totalTokens,
+      // 只在确实报了缓存时才写入该键：显式写 undefined 会让
+      // 下游用 in 判断「是否报过缓存」时误判
+      ...(u.cachedTokens !== undefined ? { cachedTokens: u.cachedTokens } : {}),
     } : undefined,
   };
 }

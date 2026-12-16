@@ -71,5 +71,6 @@ export async function decideViaChat(cfg: RoleConfig, opts: DecisionOptions): Pro
       confidence: typeof a.confidence === 'number' ? a.confidence : 0,
     };
   });
-  return { ok: true, data: answers };
+  // usage 一路上溯：本地决策模型同样是真金白银的调用，不能漏账
+  return { ok: true, data: answers, usage: r.usage };
 }

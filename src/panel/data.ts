@@ -13,7 +13,13 @@ import type { MemoryEntry } from '../core/types/index.js';
 /** 今日用量快照（由 guard.getLedger.summary 提供，此处只定义消费形状） */
 export interface UsageSnapshot {
   date: string;
-  accounts: Array<{ account: string; calls: number; totalTokens: number }>;
+  accounts: Array<{
+    account: string;
+    calls: number;
+    totalTokens: number;
+    /** 命中前缀缓存的 token；老快照没有此字段 */
+    cachedTokens?: number;
+  }>;
   meltdown: { active: boolean; reason: string } | null;
 }
 
@@ -23,6 +29,10 @@ export interface StatusBarData {
   byStatus: { active: number; archived: number; contested: number; superseded: number };
   todayCalls: number;
   todayTokens: number;
+  /** 今日命中的缓存 token 合计 */
+  todayCachedTokens: number;
+  /** 缓存命中率 0..1；无用量时为 0 */
+  cacheHitRate: number;
   meltdown: { active: boolean; reason: string } | null;
 }
 
@@ -38,9 +48,14 @@ export function buildStatusBar(entries: MemoryEntry[], usage: UsageSnapshot | nu
   }
   const todayCalls = usage?.accounts.reduce((s, a) => s + a.calls, 0) ?? 0;
   const todayTokens = usage?.accounts.reduce((s, a) => s + a.totalTokens, 0) ?? 0;
+  const todayCachedTokens = usage?.accounts.reduce((s, a) => s + (a.cachedTokens ?? 0), 0) ?? 0;
   return {
     total: entries.length, byLayer, byStatus,
     todayCalls, todayTokens,
+    todayCachedTokens,
+    // 逐账已各自夹紧过，求和后 cached <= total 恒成立；此处夹紧是双保险，
+    // 防上游快照被手改或来自旧版本时算出大于 100% 的命中率
+    cacheHitRate: todayTokens > 0 ? Math.min(todayCachedTokens, todayTokens) / todayTokens : 0,
     meltdown: usage?.meltdown ?? null,
   };
 }
@@ -103,6 +118,11 @@ export function buildJournalView(entries: JournalEntry[]): JournalRow[] {
 /** 头部状态条文案（人话，可配 locale） */
 export function statusBarText(d: StatusBarData): string {
   const melt = d.meltdown?.active ? '熔断中（' + d.meltdown.reason + '）' : '正常';
+  // 按取整后的百分比判断是否展示：极低命中率（如 0.4%）会取整成 0%，
+  // 若仍展示「命中 0%」反而误导，与「没数据就省略」同一个意图
+  const hitPct = Math.round(d.cacheHitRate * 100);
+  const cache = hitPct > 0 ? '（缓存命中 ' + hitPct + '%）' : '';
   return '共 ' + d.total + ' 条 · global ' + d.byLayer.global + ' / project ' + d.byLayer.project +
-    ' / user ' + d.byLayer.user + ' · 今日 ' + d.todayCalls + ' 次 / ' + d.todayTokens + ' token · ' + melt;
+    ' / user ' + d.byLayer.user + ' · 今日 ' + d.todayCalls + ' 次 / ' + d.todayTokens + ' token' +
+    cache + ' · ' + melt;
 }

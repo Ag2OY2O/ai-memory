@@ -104,7 +104,7 @@ export interface GuardOutcome {
   error?: string;
   status?: number;
   /** 响应返回的真实用量（有则用于校正估算，只增不减） */
-  usage?: { totalTokens?: number };
+  usage?: { totalTokens?: number; cachedTokens?: number };
 }
 
 export interface GuardRequest<T extends GuardOutcome> {
@@ -200,7 +200,11 @@ export async function guardedFetch<T extends GuardOutcome>(
   // 真实用量比估算大才补差（估算保守，倒挂时以估算为准，避免低估后又回吐）
   const real = r.usage?.totalTokens ?? 0;
   const est = req.estimatedTokens ?? 0;
-  if (real > est) await ledger.addTokens(account, real - est);
+  const cached = r.usage?.cachedTokens;
+  // 缓存命中量独立累计：即使真实总量没超过估算，命中数依然是有效观测
+  if (real > est || cached !== undefined) {
+    await ledger.addTokens(account, Math.max(0, real - est), { cachedTokens: cached });
+  }
 
   return r;
 }
