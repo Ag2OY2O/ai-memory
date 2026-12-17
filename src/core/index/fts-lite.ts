@@ -42,14 +42,16 @@ export const FIELD_B: Record<ChunkField, number> = {
  * 规则刻意保守——只去最常见的复数/时态后缀，不碰短词、非纯字母、
  * ss/us/is 结尾与例外表，避免把两个不同词撞成一个。
  */
+// 以 s 结尾但不是复数的常见词（去 s 会撞到别的词或不成词）。
+// 提到模块作用域：tokenize 在 upsert/search 热路径上被反复调用，不能在函数里重建 Set。
+const STEM_EXEMPT = new Set([
+  'news', 'series', 'species', 'physics', 'mathematics', 'politics', 'ethics',
+  'always', 'nowadays', 'gas', 'bias', 'canvas', 'atlas', 'alias',
+]);
+
 function stemEnglish(seg: string): string {
   if (seg.length < 4 || !/^[a-z]+$/.test(seg)) return seg;
-  // 以 s 结尾但不是复数的常见词（去 s 会撞到别的词或不成词）
-  const EXEMPT = new Set([
-    'news', 'series', 'species', 'physics', 'mathematics', 'politics', 'ethics',
-    'always', 'nowadays', 'gas', 'bias', 'canvas', 'atlas', 'alias',
-  ]);
-  if (EXEMPT.has(seg)) return seg;
+  if (STEM_EXEMPT.has(seg)) return seg;
   // studies -> study, companies -> company
   if (/ies$/.test(seg)) return seg.slice(0, -3) + 'y';
   // boxes -> box, classes -> class, dishes -> dish, churches -> church
