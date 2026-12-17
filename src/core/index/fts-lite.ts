@@ -36,6 +36,32 @@ export const FIELD_B: Record<ChunkField, number> = {
 };
 
 /**
+ * 英文词的保守词干归一。索引 upsert 与查询 search 共用 tokenize，
+ * 因此这里归一后两侧是同一把尺子：记忆原文（源文件）不用改，
+ * 索引是每次重建的派生数据，未词干化的原文照样能被命中。
+ * 规则刻意保守——只去最常见的复数/时态后缀，不碰短词、非纯字母、
+ * ss/us/is 结尾与例外表，避免把两个不同词撞成一个。
+ */
+function stemEnglish(seg: string): string {
+  if (seg.length < 4 || !/^[a-z]+$/.test(seg)) return seg;
+  // 以 s 结尾但不是复数的常见词（去 s 会撞到别的词或不成词）
+  const EXEMPT = new Set([
+    'news', 'series', 'species', 'physics', 'mathematics', 'politics', 'ethics',
+    'always', 'nowadays', 'gas', 'bias', 'canvas', 'atlas', 'alias',
+  ]);
+  if (EXEMPT.has(seg)) return seg;
+  // studies -> study, companies -> company
+  if (/ies$/.test(seg)) return seg.slice(0, -3) + 'y';
+  // boxes -> box, classes -> class, dishes -> dish, churches -> church
+  if (/es$/.test(seg)) {
+    const before = seg.slice(0, -2);
+    if (/(s|x|z|ch|sh)$/.test(before)) return before;
+  }
+  // changelogs -> changelog；status/bus/analysis 已在上面被规则排除
+  if (/s$/.test(seg) && !/(ss|us|is)$/.test(seg)) return seg.slice(0, -1);
+  return seg;
+}
+/**
  * 切词：中文按二元组，英文按词。
  * 「记忆插件」→ ['记忆', '忆插', '插件', '记忆插件']
  * 加入完整词是为了让精确匹配得高分。
@@ -59,8 +85,8 @@ export function tokenize(text: string): string[] {
       // 单字也加（避免「我」这种查不到）
       if (seg.length === 1) out.push(seg);
     } else {
-      // 纯英文/数字：整段作为一个词
-      out.push(seg);
+      // 纯英文/数字：整段作为一个词，并做保守词干归一（含数字原样返回）
+      out.push(stemEnglish(seg));
     }
   }
   return out;

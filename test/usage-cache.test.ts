@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseUsage } from '../src/core/llm/client.js';
-import { UsageLedger, type GuardLimits } from '../src/core/guard/usage.js';
+import { UsageLedger, localDate, type GuardLimits } from '../src/core/guard/usage.js';
 import { guardedFetch, setGuardDir, setGuardLimits, resetGuardForTest, getLedger } from '../src/core/guard/index.js';
 import { buildStatusBar, statusBarText } from '../src/panel/data.js';
 
@@ -112,12 +112,14 @@ describe('账本：cachedTokens 累计与不变量', () => {
 
   it('旧账本没有 cachedTokens 字段，读出来补 0 不崩', async () => {
     const { dir, led } = await tmpLedger();
+    // 用当天日期：写死日期会在跨天后被 read() 的跨天重置清成 0，测试隔天就假失败
+    const today = localDate();
     await writeFile(join(dir, '.usage.json'), JSON.stringify({
       version: 1,
       accounts: {
-        session: { date: '2026-12-16', calls: 1, totalTokens: 50, byModel: {} },
-        distill: { date: '2026-12-16', calls: 2, totalTokens: 80, byModel: {} },
-        bench: { date: '2026-12-16', calls: 0, totalTokens: 0, byModel: {} },
+        session: { date: today, calls: 1, totalTokens: 50, byModel: {} },
+        distill: { date: today, calls: 2, totalTokens: 80, byModel: {} },
+        bench: { date: today, calls: 0, totalTokens: 0, byModel: {} },
       },
       meltdown: {},
     }), 'utf8');
