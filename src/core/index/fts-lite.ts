@@ -229,26 +229,20 @@ export class FtsLite {
     const stored = this.chunks.get(id);
     if (!stored) return;
 
-    // 全局词频递减：该片段在每个字段里出现过的词，各减 1
-    for (const [field, len] of Object.entries(stored.fieldLengths) as Array<[ChunkField, number]>) {
-      const bucket = this.inverted.get(field);
-      if (bucket) {
-        for (const term of bucket.keys()) {
-          const df = this.docFreq.get(term);
-          if (df === undefined) continue;
-          if (df <= 1) this.docFreq.delete(term);
-          else this.docFreq.set(term, df - 1);
-        }
-      }
-    }
-
-    // 按字段清理倒排表与字段统计
+    // 按字段清理倒排表：只对「该片段真的出现过的 term」递减全局词频
+    // （旧实现遍历 bucket 全部 term，会把别人片段的 df 也减掉，vocabulary() 因此失真）
     for (const [field, len] of Object.entries(stored.fieldLengths) as Array<[ChunkField, number]>) {
       const bucket = this.inverted.get(field);
       if (bucket) {
         for (const [term, list] of bucket) {
           const i = list.findIndex(p => p.chunkId === id);
-          if (i >= 0) list.splice(i, 1);
+          if (i < 0) continue; // 该片段没这个词，不动 docFreq
+          list.splice(i, 1);
+          const df = this.docFreq.get(term);
+          if (df !== undefined) {
+            if (df <= 1) this.docFreq.delete(term);
+            else this.docFreq.set(term, df - 1);
+          }
           if (!list.length) bucket.delete(term);
         }
         if (!bucket.size) this.inverted.delete(field);
@@ -297,6 +291,16 @@ export class FtsLite {
   listSources(): string[] {
     return [...this.bySource.keys()].sort();
   }
+
+  /**
+   * 库词汇表：已索引 term 的并集（复用倒排词频表，不另建索引结构）。
+   * 每次调用构造一个 Set；闪回每轮只调一次，分配开销可忽略。
+   * @returns 所有已索引 term 的 Set
+   */
+  vocabulary(): Set<string> {
+    return new Set(this.docFreq.keys());
+  }
+
 
   /**
    * 词的全局 idf（跨所有字段桶）。

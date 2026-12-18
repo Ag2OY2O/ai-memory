@@ -139,7 +139,12 @@ export function attachDshBridge(host: DshBridgeHost, cfg: BridgeConfig): BridgeR
         await flushBuffered(await takeBufferedInput(pluginDir), '残留重试');
       }
     }
-    await install.warm();
+    // 正常轮：取最后一条消息，仅当它是 user 时才把内容交给 warm；
+    // 非 user 轮（或空会话）调 clearFlashback 清空注入缓存，不闪回
+    const msgs = host.getSessionMessages();
+    const last = msgs[msgs.length - 1];
+    if (last?.role === 'user') await install.warm(last.content);
+    else install.clearFlashback(); // 非 user 轮/空会话：不闪回，且清掉上一轮残留卡
   });
   host.onStepEnd(() => { endFn?.(); });
 

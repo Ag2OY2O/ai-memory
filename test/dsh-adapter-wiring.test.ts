@@ -80,6 +80,17 @@ describe('DSH 接线适配器（8b 纯代码）', () => {
     expect(await r.warm()).toContain('新标题');
   });
 
+  it('clearFlashback 清空缓存并重置判重，同一卡片可再次注入', async () => {
+    const { ctx, getContext } = mockCtx();
+    const cards = [{ id: 'a', title: '标题', conclusion: '结论' }];
+    const r = installSessionTools(ctx, deps({ flashbackCards: async () => ({ cards }) }));
+    expect(await r.warm()).toContain('标题');
+    expect(await r.warm()).toBeNull(); // 判重命中，不重发
+    r.clearFlashback();
+    expect(getContext()!.provider()).toBeNull();
+    expect(await r.warm()).toContain('标题'); // 判重已重置，能重新注入
+  });
+
   it('轮次结束回调清零查重额度', () => {
     let end: (() => void) | null = null;
     const { ctx } = mockCtx();

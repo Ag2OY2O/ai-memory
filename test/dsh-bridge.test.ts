@@ -13,14 +13,18 @@ async function root(): Promise<string> { const d = await mkdtemp(join(tmpdir(), 
 function mockHost() {
   const registered: string[] = [];
   const hooks: { pre: Array<() => Promise<void>>; end: Array<() => void> } = { pre: [], end: [] };
+  let ctxRef: { order: number; provider: () => string | null } | null = null;
   const host: DshBridgeHost = {
-    ctx: { tools: { register: (def) => registered.push(def.name) }, systemPrompt: { context: () => {} } },
+    ctx: {
+      tools: { register: (def) => registered.push(def.name) },
+      systemPrompt: { context: (c) => { ctxRef = c; } },
+    },
     getSessionId: () => 's1',
     getSessionMessages: () => [{ index: 12, role: 'user', content: '原文' }],
     onPreStep: (fn) => hooks.pre.push(fn),
     onStepEnd: (fn) => hooks.end.push(fn),
   };
-  return { host, registered, hooks };
+  return { host, registered, hooks, getCtx: () => ctxRef };
 }
 
 describe('维护缓冲（ocr 复审回归）', () => {
@@ -49,6 +53,22 @@ describe('宿主桥接（迁新内核后挂载即可）', () => {
     await hooks.pre[0]();
     hooks.end[0]();
     expect(result.install.state.wordRecallCount).toBe(0);
+  });
+
+  it('非 user 轮 / 空会话不闪回且清空注入缓存（ocr 回归）', async () => {
+    const r = await root();
+    const dir = join(r, 'global', 'state');
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'm1.md'), '---\nid: m1\ntype: state\nstatus: active\ntrust: user_stated\nimportance: 0.8\ncreated: 2026-11-30\nupdated: 2026-11-30\n---\n\n# m1\n\n## 重要结论\n测试\n', 'utf8');
+    const { host, hooks, getCtx } = mockHost();
+    attachDshBridge(host, { memoryRoot: r, write: async () => ({ ok: true }) });
+    await hooks.pre[0](); // user 轮
+    host.getSessionMessages = () => [{ index: 13, role: 'assistant', content: '回复' }];
+    await hooks.pre[0](); // 非 user 轮 → clearFlashback
+    expect(getCtx()!.provider()).toBeNull();
+    host.getSessionMessages = () => [];
+    await hooks.pre[0](); // 空会话 → clearFlashback
+    expect(getCtx()!.provider()).toBeNull();
   });
 
   it('维护中：pre-step 暂存输入且不注入', async () => {

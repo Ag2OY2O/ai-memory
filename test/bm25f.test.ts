@@ -118,4 +118,21 @@ describe('BM25F 字段级索引（ 真 BM25F）', () => {
     fts.deleteBySource('a.md');
     expect(fts.search('紫貂', 5).length).toBe(0);
   });
+
+  it('docFreq 回归：删含共享词的 chunk 不误减其他 chunk 的词频', () => {
+    const fts = new FtsIndex(':memory:');
+    const c1 = chunkMarkdown(memoryFile({ title: '甲', conclusion: 'sharedword uniqueone' }), 'c1.md')
+      .find(c => c.fields?.conclusion)!;
+    const c2 = chunkMarkdown(memoryFile({ title: '乙', conclusion: 'sharedword uniquetwo' }), 'c2.md')
+      .find(c => c.fields?.conclusion)!;
+    fts.upsertMany([c1, c2]);
+    expect(fts.vocabulary().has('sharedword')).toBe(true);
+    expect(fts.vocabulary().has('uniqueone')).toBe(true);
+    expect(fts.vocabulary().has('uniquetwo')).toBe(true);
+    fts.deleteBySource('c1.md');
+    const vocab = fts.vocabulary();
+    expect(vocab.has('sharedword')).toBe(true);  // c2 仍有，不能被误减到 0
+    expect(vocab.has('uniqueone')).toBe(false); // c1 独有，随删除消失
+    expect(vocab.has('uniquetwo')).toBe(true);
+  });
 });

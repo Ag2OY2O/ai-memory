@@ -15,8 +15,9 @@ import { LanceVectorStore } from '../core/index/lancedb.js';
 import { resolveVectorDbPath } from '../core/index/vector-path.js';
 import { Embedder, resolveConfig as resolveEmbedConfig } from '../core/index/embedder.js';
 import { fillVectorIndex } from '../core/index/vector-index.js';
-import type { PointerResolver, EvidencePointer, FlashbackContext } from './types.js';
+import type { PointerResolver, EvidencePointer, FlashbackContext, FlashbackCard } from './types.js';
 import { fallbackTitle } from './types.js';
+import { gateFlashback, FlashbackThrottle, DEFAULT_FLASHBACK_CONFIG, type FlashbackConfig } from './flashback-recall.js';
 
 /** 会话消息（最小形状，宿主按此注入即可） */
 export interface SessionMessage {
@@ -93,48 +94,107 @@ async function tryVectorDeps(root: string): Promise<{ vector: VectorSearcher; em
   }
 }
 
-async function search(root: string, query: string, topK: number, useVector: boolean, vd?: { vector: VectorSearcher; embedder: SearchEmbedder } | null) {
-  const fts = new FtsIndex(':memory:');
-  const { buildAll } = await import('../core/index/manager.js');
-  await buildAll(fts, root);
+async function search(
+  root: string,
+  query: string,
+  topK: number,
+  useVector: boolean,
+  vd?: { vector: VectorSearcher; embedder: SearchEmbedder } | null,
+  /**
+   * 复用外部索引（闪回词表检测 + 检索共用一份，避免重建两次）。
+   * 契约：传入的 FtsIndex 必须已由 buildAll 建好；关闭由调用方的 finally 负责，
+   * 本函数只在自己创建索引时关闭。
+   */
+  ftsOverride?: FtsIndex,
+) {
+  const ownFts = !ftsOverride;
+  const fts = ftsOverride ?? new FtsIndex(':memory:');
+  if (ownFts) {
+    const { buildAll } = await import('../core/index/manager.js');
+    await buildAll(fts, root);
+  }
   const store = new EntryStore();
   await store.load(root);
   const r = await hybridSearch(query, {
     fts, memoryRoot: root,
     entryOf: (mid, src) => store.getBySource(src) ?? store.getById(mid),
+    // 本地 rule 重排信号（零模型调用）：闪回与工具检索共用同一套元数据
+    signalsOf: (mid) => {
+      const e = store.getById(mid);
+      if (!e) return {};
+      return { importance: e.importance, utility: e.utility, conflictSeenCount: e.conflictSeenCount };
+    },
     totalRecall: 100, baselineRate: 0.7,
     ...(useVector && vd ? { vector: vd.vector, embedder: vd.embedder } : {}),
   }, { topK, useVector });
-  fts.close();
+  if (ownFts) fts.close();
   return r.hits.map(h => ({
-    id: h.chunk.memoryId ?? h.chunk.source,
+    // chunk 可能没带 memoryId：按 source 回查元数据拿真 id（闪回卡要给硬想用）
+    id: h.chunk.memoryId ?? store.getBySource(h.chunk.source)?.id ?? h.chunk.source,
     title: h.chunk.heading || fallbackTitle(h.chunk.content),
     conclusion: h.chunk.content.slice(0, 120),
     applicability: h.applicability,
   }));
 }
 
-/** 闪回取卡：从记忆库取高重要度 active 条目（≤6 张），不含正文只给卡面 */
-export function createFlashbackCards(memoryRoot: string, limit = 6): () => Promise<FlashbackContext> {
-  return async () => {
-    const files = await scanMemoryFiles(memoryRoot);
-    const ranked: Array<{ importance: number; card: { id: string; title: string; conclusion: string; category: string } }> = [];
-    for (const f of files) {
-      const raw = await readFile(f.absPath, 'utf8');
-      const e = parseMemoryFile(raw, f.relPath);
-      if (e.status !== 'active') continue;
-      ranked.push({
-        importance: e.importance ?? 0.5,
-        card: {
-          id: e.id,
-          title: (e.title || fallbackTitle(e.conclusion)).slice(0, 14),
-          conclusion: e.conclusion.slice(0, 60),
-          category: e.type as string,
-        },
-      });
+/**
+ * 闪回取卡：按当前用户消息检索 → 本地 rule 重排 → top6 索引卡。
+ * 不传 message 时退回旧的「按 importance 取卡」——兼容无消息场景与既有测试。
+ */
+export function createFlashbackCards(
+  memoryRoot: string,
+  limit = 6,
+  config: Partial<FlashbackConfig> = {},
+): (message?: string) => Promise<FlashbackContext> {
+  const cfg: FlashbackConfig = { ...DEFAULT_FLASHBACK_CONFIG, ...config, cardLimit: limit };
+  // 节流状态在闭包内跨轮维护：被不注入判定拦截的轮不计窗口
+  const throttle = new FlashbackThrottle(cfg);
+  return async (message?: string) => {
+    // 旧路径：无消息 → 按重要度取卡（保持既有行为）
+    if (!message || !message.trim()) {
+      const files = await scanMemoryFiles(memoryRoot);
+      const ranked: Array<{ importance: number; card: FlashbackCard }> = [];
+      for (const f of files) {
+        const raw = await readFile(f.absPath, 'utf8');
+        const e = parseMemoryFile(raw, f.relPath);
+        if (e.status !== 'active') continue;
+        ranked.push({
+          importance: e.importance ?? 0.5,
+          card: {
+            id: e.id,
+            title: (e.title || fallbackTitle(e.conclusion)).slice(0, 14),
+            conclusion: e.conclusion.slice(0, 60),
+            category: e.type as string,
+          },
+        });
+      }
+      ranked.sort((a, b) => b.importance - a.importance);
+      return { cards: ranked.slice(0, cfg.cardLimit).map(x => x.card) };
     }
-    // 按重要度降序（A5 探索分接线前的稳妥默认）
-    ranked.sort((a, b) => b.importance - a.importance);
-    return { cards: ranked.slice(0, limit).map(x => x.card) };
+
+    // 新路径：建索引 → 词表检测 → 检索 → rule 重排 → top6
+    const fts = new FtsIndex(':memory:');
+    try {
+      const { buildAll } = await import('../core/index/manager.js');
+      await buildAll(fts, memoryRoot);
+      const gate = gateFlashback({ message, vocab: fts.vocabulary(), queryLimit: cfg.queryLimit });
+      // 拦截轮不调 decide（不计窗口）；放行轮按概率+窗口上下限决定是否真闪
+      if (!gate.inject || !throttle.decide(true)) return { cards: [] };
+      const hits = await search(memoryRoot, gate.queries.join(' '), cfg.cardLimit, false, null, fts);
+      return {
+        cards: hits.slice(0, cfg.cardLimit).map(h => ({
+          id: h.id,
+          title: h.title.slice(0, 14),
+          conclusion: h.conclusion.slice(0, 60),
+        })),
+      };
+    } catch (e) {
+      // 闪回是纯增益注入：索引构建/检索失败降级为空卡，不让异常打断宿主会话
+      console.debug('[flashback] 索引或检索失败，降级为空卡:', e);
+      return { cards: [] };
+    } finally {
+      // 任何路径（含异常）都关闭索引；外部 fts 由本层负责，search 不再重复关
+      fts.close();
+    }
   };
 }

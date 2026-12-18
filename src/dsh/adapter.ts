@@ -39,8 +39,11 @@ export interface AdapterDeps {
   hasClaimKeyConflict?: (key: string, conclusion: string) => Promise<boolean>;
   /** 当前会话 id（记住工具用） */
   sessionId: string;
-  /** 每轮取闪回卡（接检索层；返回空=不注入） */
-  flashbackCards: () => Promise<FlashbackContext>;
+  /**
+   * 每轮取闪回卡（传当前用户消息做切分检索，返回空=不注入）。
+   * 参数可选：旧实现 `() => Promise<FlashbackContext>` 仍可直接赋值，无需改签名。
+   */
+  flashbackCards: (message?: string) => Promise<FlashbackContext>;
   /** 每轮结束回调（清 SessionToolState），由宿主 pre-step 钩子调用 */
   onRoundEnd?: (fn: () => void) => void;
   /** 维护模式（数据迁移中）：工具直接返回 error、不注入闪回 */
@@ -74,7 +77,9 @@ export interface InstallResult {
   contextInstalled: boolean;
   state: SessionToolState;
   /** 轮前预热闪回，更新 provider 文本；返回 null=无变化（框架 suppress） */
-  warm: () => Promise<string | null>;
+  warm: (message?: string) => Promise<string | null>;
+  /** 非 user 轮/空会话：清空注入缓存，确保不闪回（与 warm(undefined) 的旧兼容路径区分） */
+  clearFlashback: () => void;
 }
 
 /**
@@ -112,22 +117,27 @@ export function installSessionTools(ctx: DshHostContext, deps: AdapterDeps): Ins
   if (ctx.systemPrompt?.context) {
     ctx.systemPrompt.context({ order: CONTEXT_ORDER, provider: () => currentText });
   }
-  const warm = async (): Promise<string | null> => {
+  const warm = async (message?: string): Promise<string | null> => {
     if (deps.isMaintenance?.()) { currentText = null; return null; }
-    const next = await warmFlashback(dedup, deps);
+    const next = await warmFlashback(dedup, deps, message);
     currentText = next;
     return next;
   };
 
-  return { registered, contextInstalled: !!ctx.systemPrompt?.context, state, warm };
+  return {
+    registered, contextInstalled: !!ctx.systemPrompt?.context, state, warm,
+    // 连同判重指纹一起清：否则下一轮相同卡片会被误判「未变化」而静默不注入
+    clearFlashback: () => { currentText = null; dedup.reset(); },
+  };
 }
 
 /**
  * 轮前预热闪回：异步取卡 → 判重 → 有变化才更新指纹。
  * 返回本次应注入的文本（null=无变化，框架据此 suppress）。
+ * 单独导出便于单测注入假 deps；生产路径由 installSessionTools 调用。
  */
-export async function warmFlashback(dedup: FlashbackDeduplicator, deps: AdapterDeps): Promise<string | null> {
-  const ctx = await deps.flashbackCards();
+export async function warmFlashback(dedup: FlashbackDeduplicator, deps: AdapterDeps, message?: string): Promise<string | null> {
+  const ctx = await deps.flashbackCards(message);
   return dedup.next(ctx);
 }
 
