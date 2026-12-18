@@ -12,9 +12,9 @@
 
 词干归一覆盖常见复数/词形（`changelogs → changelog`），所以通常能找到。但真正的拼写错误（如 `changelogx`）没有编辑距离容错。见 [LIMITATIONS.md](../LIMITATIONS.md)。
 
-## 适用条件（applicability）写了为什么不生效？
+## 适用条件（applicability）会参与检索吗？
 
-目前只写入、序列化和展示，未参与检索过滤。这是已知问题，计划修复，见 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md)。
+会。与查询有词交集时不降权；零交集且带强限定词（仅/只/必须/限）时乘 0.4，否则乘 0.75。**只降权不排除**，不匹配的记忆仍可能出现在结果里。
 
 ## 数据目录能搬吗？
 

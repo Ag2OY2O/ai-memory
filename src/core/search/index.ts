@@ -14,6 +14,7 @@ import { aggregateByMemory, memoryKeyOf } from './memory-aggregate.js';
 import { computeSignals, evaluateRecall, fuseExpansion, DEFAULT_RECALL_GATE, RECALL_GATE_POLICY, type GateCandidate } from './recall-gate.js';
 import { normalizeHits, type NormStrategy } from './normalize.js';
 import { tokenize } from '../index/fts-lite.js';
+import { applyApplicabilityGate } from './applicability.js';
 import { computeScore, type ScoringWeights, type ScoreBreakdown, DEFAULT_SCORING_WEIGHTS } from './scoring.js';
 import type { MemoryEntry } from '../types/index.js';
 import { recordFallback } from '../log.js';
@@ -222,6 +223,12 @@ export async function hybridSearch(
       score: g.score,
       ...(rest.length ? { memoryHits: rest } : {}),
     };
+  });
+
+  // 4.55) 适用条件门禁：applicability 与查询无交集时降权（纯计算、只降不排除）
+  // 放在记忆级聚合之后：每条 hit 代表一条记忆，适用条件取自该记忆元数据
+  hits = applyApplicabilityGate(hits, query, (h) => {
+    return h.applicability ?? deps.entryOf?.(h.chunk.memoryId, h.chunk.source)?.applicability;
   });
 
   // 4.6) 查询内归一化（4b-3，D）：min-max / rank-based 双实现 + auto 分派

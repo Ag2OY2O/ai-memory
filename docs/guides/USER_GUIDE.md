@@ -14,7 +14,7 @@
 
 - 关键词通道对英文词形有保守归一（`changelogs → changelog`）；对中文单字错靠二元组部分兜底；**没有编辑距离容错**。
 - 语义通道需要 embedding 模型；未配置时自动降级为纯关键词。
-- `applicability`（适用条件）当前不参与检索过滤，见 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md)。
+- `applicability`（适用条件）参与检索降权：与查询无词交集时降权（含强限定词降得更多），只降不排除。
 
 ## 蒸馏（自动写入）
 

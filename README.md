@@ -6,7 +6,7 @@
 
 [![npm](https://img.shields.io/npm/v/@ag2o/ai-memory)](https://www.npmjs.com/package/@ag2o/ai-memory)
 [![license](https://img.shields.io/npm/l/@ag2o/ai-memory)](LICENSE)
-![tests](https://img.shields.io/badge/tests-700%20passed-brightgreen)
+![tests](https://img.shields.io/badge/tests-706%20passed-brightgreen)
 
 ---
 
@@ -118,7 +118,7 @@ updated: 2026-12-05
 ## 已知限制
 
 - 关键词检索没有拼写容错（词干归一只覆盖常见英文复数/词形）；中文单字错靠二元组部分兜底。
-- `applicability`（适用条件）目前只写入和显示，**未参与检索过滤**——这是已知缺陷，见 [KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)。
+- `applicability`（适用条件）已参与检索降权：与查询无词交集时降权（含强限定词降得更多），但**只降不排除**，不匹配的记忆仍可能出现在结果里。
 - 语义检索需要 embedding 模型；无模型时自动降级为纯关键词。
 - 作为 DSH 插件的界面挂载依赖宿主版本，当前以 CLI 独立使用为主。
 

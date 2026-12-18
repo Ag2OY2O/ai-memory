@@ -147,6 +147,8 @@ export interface SearchHit {
   applicability?: string;
   /** decision 档复核备注 */
   decisionNote?: string;
+  /** 适用条件门禁施加的分数系数（<1 表示与查询条件不匹配） */
+  applicabilityFactor?: number;
 }
 
 /** 检索选项 */

@@ -15,6 +15,6 @@
 
 ## 已知边界
 
-- `applicability` 未参与检索过滤。
+- `applicability` 已参与检索降权（只降不排除）。
 - 关键词检索无编辑距离容错。
 - 机器翻译与多模态暂缓。详见 [LIMITATIONS.md](../LIMITATIONS.md)。
