@@ -225,11 +225,16 @@ export async function hybridSearch(
     };
   });
 
-  // 4.55) 适用条件门禁：applicability 与查询无交集时降权（纯计算、只降不排除）
-  // 放在记忆级聚合之后：每条 hit 代表一条记忆，适用条件取自该记忆元数据
-  hits = applyApplicabilityGate(hits, query, (h) => {
-    return h.applicability ?? deps.entryOf?.(h.chunk.memoryId, h.chunk.source)?.applicability;
-  });
+  // 4.55) 适用条件回填 + 门禁（纯计算、只降不排除）
+  // 先回填到 hit 上：RRF 产出的 hit 不带 applicability，下游工具卡/CLI 依赖它
+  if (deps.entryOf) {
+    hits = hits.map(h => {
+      if (h.applicability !== undefined) return h;
+      const app = deps.entryOf!(h.chunk.memoryId, h.chunk.source)?.applicability;
+      return app ? { ...h, applicability: app } : h;
+    });
+  }
+  hits = applyApplicabilityGate(hits, query, (h) => h.applicability);
 
   // 4.6) 查询内归一化（4b-3，D）：min-max / rank-based 双实现 + auto 分派
   // 必须在查询内做——跨查询的绝对分数不可比

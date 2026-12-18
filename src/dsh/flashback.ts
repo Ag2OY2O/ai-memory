@@ -33,7 +33,9 @@ export function moodText(mood: MoodPrefix | undefined): string {
  */
 export function renderCard(card: FlashbackCard): string {
   const cat = card.category ? `[${card.category}] ` : '';
-  return `- ${cat}${card.title}：${card.conclusion}`;
+  // 适用条件截断到 20 字：闪回每轮注入 6 张卡，太长会撑爆预算
+  const app = card.applicability ? '（适用：' + card.applicability.slice(0, 20) + '）' : '';
+  return `- ${cat}${card.title}${app}：${card.conclusion}`;
 }
 
 /**

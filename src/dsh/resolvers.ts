@@ -165,6 +165,7 @@ export function createFlashbackCards(
             title: (e.title || fallbackTitle(e.conclusion)).slice(0, 14),
             conclusion: e.conclusion.slice(0, 60),
             category: e.type as string,
+            applicability: e.applicability,
           },
         });
       }
@@ -186,6 +187,7 @@ export function createFlashbackCards(
           id: h.id,
           title: h.title.slice(0, 14),
           conclusion: h.conclusion.slice(0, 60),
+          applicability: h.applicability,
         })),
       };
     } catch (e) {

@@ -20,6 +20,8 @@ export interface FlashbackCard {
   conclusion: string;
   /** 类别 key（展示用，可选） */
   category?: string;
+  /** 适用条件（可选，渲染时截断到 20 字） */
+  applicability?: string;
 }
 
 /** 心情前缀（ 搭车注入，≤40 字） */
@@ -36,7 +38,7 @@ export interface FlashbackContext {
   mood?: MoodPrefix;
 }
 
-/** 一条查重/回忆命中（会话侧看到的索引卡，只有标题+结论摘要） */
+/** 一条查重/回忆命中（会话侧看到的索引卡，含标题+适用条件+结论摘要） */
 export interface RecallHit {
   /** 记忆 id —— 硬想的输入 */
   id: string;

@@ -10,7 +10,7 @@ import { RECALL_BUDGET, readLimit } from './types.js';
 export const TOOL_TEXT = {
   wordRecall: {
     name: '词排回忆',
-    desc: '按关键词从记忆里找相关条目，返回标题+结论摘要的索引卡。写记忆前先查重，每次最多用 ' + RECALL_BUDGET.wordMax + ' 次。命中第一条必须「硬想」看全文。',
+    desc: '按关键词从记忆里找相关条目，返回标题+适用条件+结论摘要的索引卡。写记忆前先查重，每次最多用 ' + RECALL_BUDGET.wordMax + ' 次。命中第一条必须「硬想」看全文。',
   },
   mixedRecall: {
     name: '混检回忆',
@@ -36,7 +36,7 @@ export function systemPromptSection(): string {
 export interface RecallDeps {
   /** 词排检索：仅 BM25 通道 */
   wordSearch(query: string, topK: number): Promise<RecallHit[]>;
-  /** 混检检索：BM25 + 向量 + RRF */
+  /** 混检检索：BM25 + 向量 + RRF；命中带 applicability（来自检索层回填） */
   mixedSearch(query: string, topK: number): Promise<RecallHit[]>;
   /** 硬想：按 id 取全文 */
   hardRead(id: string): Promise<string | undefined>;
