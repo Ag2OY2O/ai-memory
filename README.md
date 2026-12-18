@@ -4,6 +4,10 @@
 
 不依赖数据库，不编译原生模块，装好就能用；也可以作为 DSH（DeepSeek Harness）的可选插件运行。
 
+[![npm](https://img.shields.io/npm/v/@ag2o/ai-memory)](https://www.npmjs.com/package/@ag2o/ai-memory)
+[![license](https://img.shields.io/npm/l/@ag2o/ai-memory)](LICENSE)
+![tests](https://img.shields.io/badge/tests-700%20passed-brightgreen)
+
 ---
 
 ## 能做什么
@@ -18,13 +22,17 @@
 
 记忆分九类（身份 / 原则 / 教训 / 决策 / 约定 / 知识 / 偏好 / 状态等），分三层（全局 / 项目 / 用户），互斥且完备。
 
+## 它解决什么问题
+
+普通对话模型用完即忘，向量库又把记忆变成不可读的二进制。ai-memory 把记忆写回你看得见、改得动、拷得走的 Markdown 文件，同时保留可追溯的原文出处和使用统计——记忆能进化，但正文永远不被悄悄改写。
+
 ## 安装
 
 ```bash
 npm i @ag2o/ai-memory
 ```
 
-或者从源码构建：
+或从源码构建：
 
 ```bash
 git clone https://github.com/Ag2OY2O/ai-memory
@@ -32,23 +40,21 @@ cd ai-memory
 pnpm install && pnpm build
 ```
 
-要求 Node.js 22.19+ 或 24+。唯一的可选依赖是 LanceDB（用于语义检索）；没装也能用，会自动退回纯关键词检索。
+要求 Node.js 22.19+ 或 24+。唯一可选依赖是 LanceDB（语义检索）；没装也能用，自动退回纯关键词检索。
 
 ## 快速开始
 
 ```bash
-# 选一个记忆目录（默认是插件自带的 data/memory）
 export AI_MEMORY_ROOT=/path/to/your/memory   # Windows: set AI_MEMORY_ROOT=D:\memory
-
-ai-memory status                 # 看看库里有什么
+ai-memory status                 # 库里有什么
 ai-memory search "部署方式"      # 搜一条
-ai-memory list                   # 列出全部记忆
-ai-memory show <id>              # 看单条
-ai-memory index                  # 建索引（可选，语义检索用）
+ai-memory list                   # 列全部
+ai-memory show <id>              # 看单条全文
+ai-memory index                  # 建索引（语义检索用）
 ai-memory organize               # 整理（合并 + 归档）
 ai-memory verify --fix           # 体检并修复索引
-ai-memory data-path              # 看数据目录在哪（含三个位置）
-ai-memory data-move --to <dir>   # 一键迁移数据目录（自动加锁，安全）
+ai-memory data-path              # 看数据目录在哪
+ai-memory data-move --to <dir>   # 一键迁移数据目录
 ```
 
 短命令 `aimem` 等价。
@@ -84,45 +90,42 @@ updated: 2026-12-05
 
 `<source>` 里的原文逐字复制，不改写——这是整套系统的立身之本，也是每条记忆可追溯的原因。
 
+## 文档导航
+
+| 想了解 | 去看 |
+|---|---|
+| 背景、目标、不做的事、发展历程 | [docs/project/](docs/project/) |
+| 安装、配置、使用、FAQ、排错 | [docs/guides/](docs/guides/) |
+| 架构、设计原则、技术决策、技术债 | [docs/architecture/](docs/architecture/) |
+| 开发、测试、构建、发布 | [docs/development/](docs/development/) |
+| 已知问题与限制 | [KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) · [LIMITATIONS.md](docs/LIMITATIONS.md) |
+| 踩过的坑与经验 | [lessons-learned/](docs/lessons-learned/) |
+| 路线图 | [ROADMAP.md](ROADMAP.md) |
+| 贡献指南 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+
 ## 配置
 
-配置从 `插件目录/.env`、`记忆目录/.env`、环境变量读取，后者覆盖前者。常用项：
+配置从 `插件目录/.env`、`记忆目录/.env`、环境变量读取，后者覆盖前者。完整说明见 [CONFIGURATION.md](docs/guides/CONFIGURATION.md) 和 [.env.example](.env.example)。常用项：
 
 | 变量 | 作用 |
 |---|---|
 | `AI_MEMORY_ROOT` | 记忆目录（默认插件自带 `data/memory`） |
-| `AI_MEMORY_DATA_ROOT` | 数据根目录（默认插件自带 `data`） |
-| `AI_MEMORY_PROVIDER_<名称>_BASE_URL` | 模型服务地址 |
-| `AI_MEMORY_PROVIDER_<名称>_API_KEY` | 密钥（本地模型可留空） |
-| `AI_MEMORY_ROLE_<角色>_PROVIDER` | 某角色用哪个服务（角色：embed / rerank / llm / decision / distill / judge） |
-| `AI_MEMORY_ROLE_<角色>_MODEL` | 某角色用哪个模型 |
+| `AI_MEMORY_PROVIDER_<名>_BASE_URL` / `_API_KEY` / `_API` | 模型服务地址 / 密钥 / 协议 |
+| `AI_MEMORY_ROLE_<角色>_PROVIDER` / `_MODEL` | 某角色用哪个服务 / 模型 |
 
-### 用本地模型
+本地模型把地址指向本机、密钥留空即可（Ollama、vLLM、llama.cpp 等 OpenAI 兼容接口）。
 
-把服务地址指向本机即可，密钥留空：
+## 已知限制
 
-```bash
-AI_MEMORY_PROVIDER_LOCAL_BASE_URL=http://127.0.0.1:11434/v1
-AI_MEMORY_PROVIDER_LOCAL_API=openai
-AI_MEMORY_ROLE_LLM_PROVIDER=local
-AI_MEMORY_ROLE_LLM_MODEL=qwen2.5:7b
-AI_MEMORY_ROLE_DECISION_PROVIDER=local
-AI_MEMORY_ROLE_DECISION_MODEL=qwen2.5:7b
-```
+- 关键词检索没有拼写容错（词干归一只覆盖常见英文复数/词形）；中文单字错靠二元组部分兜底。
+- `applicability`（适用条件）目前只写入和显示，**未参与检索过滤**——这是已知缺陷，见 [KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)。
+- 语义检索需要 embedding 模型；无模型时自动降级为纯关键词。
+- 作为 DSH 插件的界面挂载依赖宿主版本，当前以 CLI 独立使用为主。
 
-支持的本地服务：Ollama、llama.cpp、vLLM、Infinity、Xinference 等 OpenAI 兼容接口。
+## 贡献
 
-## 数据与便携
-
-- 默认数据放在插件自带的 `data/` 下，整个目录可以直接拷走。
-- 会记住三个位置：**初次安装位置**（默认）、**停留最久的位置**、**当前位置**。
-- 改数据目录时自动迁移：先暂停插件、等运行中的实例让路、加锁，迁完立即解锁；失败会停手保留原数据并记录原因。
-- 设置页可以改数据目录、配模型、看重要日志（重要日志按级别标红/标黄）。
-
-## 作为 DSH 插件
-
-本插件可以作为 DSH 的可选配套插件运行，也可以完全独立使用（CLI 即可）。
+欢迎代码、文档、测试、翻译和问题反馈。先读 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [行为准则](CODE_OF_CONDUCT.md)。
 
 ## 许可证
 
-Apache-2.0
+Apache-2.0，见 [LICENSE](LICENSE)。
