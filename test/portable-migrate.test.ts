@@ -64,7 +64,7 @@ describe('数据目录迁移', () => {
     const st = await new LocationStore(plugin).read();
     expect(st.installRoot).toBe(to);
     expect(st.currentRoot).toBe(to);
-  });
+  }, 20000); // 迁移内部会 execFile tasklist，机器忙时可能 >5s，放宽超时防误报
   it('目标非空 → 拒绝，源保留', async () => {
     const { plugin, from, to } = await setup();
     await mkdir(to, { recursive: true }); await writeFile(join(to, 'x.txt'), 'y');

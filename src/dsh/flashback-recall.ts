@@ -77,6 +77,20 @@ export interface FlashbackGateResult {
 }
 
 /**
+ * 快速拦截（不需要库词汇表）：空消息 / 功能句表。
+ * 放在建索引之前调用——被拦下的轮零索引成本。返回 null 表示放行到完整判定。
+ */
+export function gateFlashbackQuick(
+  message: string,
+  customPhrases: string[] = DEFAULT_FUNCTIONAL_PHRASES,
+): string | null {
+  const raw = (message ?? '').trim();
+  if (!raw) return '空消息';
+  if (isFunctionalMessage(raw, customPhrases)) return '功能句表命中';
+  return null;
+}
+
+/**
  * 不注入判定 + 消息切分。
  * 顺序：空消息 → ≤14B 快速预筛（记录但不否决）→ 功能句表 → 切分 → 词表检测。
  * 词表检测用 tokenize 后的 term 与库词汇表求交，全不命中才判「几乎零信息密度」。

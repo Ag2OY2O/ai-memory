@@ -17,7 +17,7 @@ import { Embedder, resolveConfig as resolveEmbedConfig } from '../core/index/emb
 import { fillVectorIndex } from '../core/index/vector-index.js';
 import type { PointerResolver, EvidencePointer, FlashbackContext, FlashbackCard } from './types.js';
 import { fallbackTitle } from './types.js';
-import { gateFlashback, FlashbackThrottle, DEFAULT_FLASHBACK_CONFIG, type FlashbackConfig } from './flashback-recall.js';
+import { gateFlashback, gateFlashbackQuick, FlashbackThrottle, DEFAULT_FLASHBACK_CONFIG, type FlashbackConfig } from './flashback-recall.js';
 
 /** 会话消息（最小形状，宿主按此注入即可） */
 export interface SessionMessage {
@@ -71,9 +71,63 @@ export function createRecallDeps(
   };
 }
 
+/** 文件签名：relPath:mtime:bytes 排序拼接。轻量（只 stat，不读内容），用来判断要不要重建。 */
+function filesSig(files: Array<{ relPath: string; mtime: number; bytes: number }>): string {
+  return files.map(f => f.relPath + ':' + f.mtime + ':' + f.bytes).sort().join('|');
+}
+
+/** 索引 + 元数据缓存（按记忆根）：文件签名没变就复用内存实例，避免每轮/每次调用全量重建。 */
+interface CachedIndex { sig: string; fts: FtsIndex; store: EntryStore }
+const indexCache = new Map<string, CachedIndex>();
+const indexInflight = new Map<string, Promise<CachedIndex>>();
+
+/**
+ * 取（或按文件签名重建）记忆根的 FTS 索引与元数据。
+ * 命中缓存时只做 scanMemoryFiles（readdir + stat），不读文件/不切块/不建倒排。
+ * 重建走 ensureIndex（增量切块缓存 + 内存倒排），并发同根请求去重。
+ */
+export async function getIndex(memoryRoot: string): Promise<CachedIndex> {
+  const files = await scanMemoryFiles(memoryRoot);
+  const sig = filesSig(files);
+  const hit = indexCache.get(memoryRoot);
+  if (hit && hit.sig === sig) return hit;
+  const inflight = indexInflight.get(memoryRoot);
+  if (inflight) return inflight;
+  const p = (async () => {
+    const fts = new FtsIndex(':memory:');
+    const { ensureIndex } = await import('../core/index/ensure-index.js');
+    await ensureIndex(memoryRoot, fts);
+    const store = new EntryStore();
+    await store.load(memoryRoot);
+    const next = { sig, fts, store };
+    indexCache.set(memoryRoot, next);
+    return next;
+  })();
+  indexInflight.set(memoryRoot, p);
+  try {
+    return await p;
+  } finally {
+    indexInflight.delete(memoryRoot);
+  }
+}
+
 /** 探测向量依赖：有 embed 配置才建向量库；失败降级 null（不抛，走 BM25） */
+interface CachedVectorDeps { sig: string; embedder: Embedder; store: LanceVectorStore; vector: VectorSearcher }
+const vectorDepsCache = new Map<string, CachedVectorDeps>();
+
 async function tryVectorDeps(root: string): Promise<{ vector: VectorSearcher; embedder: SearchEmbedder } | null> {
   try {
+    const files = await scanMemoryFiles(root);
+    const sig = filesSig(files);
+    const hit = vectorDepsCache.get(root);
+    if (hit) {
+      // 连接与 embedder 复用；只有文件签名变化才重跑增量填充
+      if (hit.sig !== sig) {
+        await fillVectorIndex(root, hit.embedder, hit.store);
+        hit.sig = sig;
+      }
+      return { vector: hit.vector, embedder: hit.embedder };
+    }
     const cfg = await resolveEmbedConfig(root);
     if (!cfg) return null;
     const embedder = new Embedder(cfg);
@@ -88,6 +142,7 @@ async function tryVectorDeps(root: string): Promise<{ vector: VectorSearcher; em
         return rows.map(r => ({ chunkId: r.chunk.id, chunk: r.chunk, score: r.score }));
       },
     };
+    vectorDepsCache.set(root, { sig, embedder, store, vector });
     return { vector, embedder };
   } catch {
     return null;
@@ -100,21 +155,10 @@ async function search(
   topK: number,
   useVector: boolean,
   vd?: { vector: VectorSearcher; embedder: SearchEmbedder } | null,
-  /**
-   * 复用外部索引（闪回词表检测 + 检索共用一份，避免重建两次）。
-   * 契约：传入的 FtsIndex 必须已由 buildAll 建好；关闭由调用方的 finally 负责，
-   * 本函数只在自己创建索引时关闭。
-   */
-  ftsOverride?: FtsIndex,
+  /** 复用缓存索引（闪回词表检测 + 检索共用一份）；省略则走 getIndex */
+  index?: CachedIndex,
 ) {
-  const ownFts = !ftsOverride;
-  const fts = ftsOverride ?? new FtsIndex(':memory:');
-  if (ownFts) {
-    const { buildAll } = await import('../core/index/manager.js');
-    await buildAll(fts, root);
-  }
-  const store = new EntryStore();
-  await store.load(root);
+  const { fts, store } = index ?? await getIndex(root);
   const r = await hybridSearch(query, {
     fts, memoryRoot: root,
     entryOf: (mid, src) => store.getBySource(src) ?? store.getById(mid),
@@ -127,7 +171,6 @@ async function search(
     totalRecall: 100, baselineRate: 0.7,
     ...(useVector && vd ? { vector: vd.vector, embedder: vd.embedder } : {}),
   }, { topK, useVector });
-  if (ownFts) fts.close();
   return r.hits.map(h => ({
     // chunk 可能没带 memoryId：按 source 回查元数据拿真 id（闪回卡要给硬想用）
     id: h.chunk.memoryId ?? store.getBySource(h.chunk.source)?.id ?? h.chunk.source,
@@ -173,15 +216,16 @@ export function createFlashbackCards(
       return { cards: ranked.slice(0, cfg.cardLimit).map(x => x.card) };
     }
 
-    // 新路径：建索引 → 词表检测 → 检索 → rule 重排 → top6
-    const fts = new FtsIndex(':memory:');
+    // 快速拦截：空消息 / 功能句表（不需要建索引；被拦下的轮零成本）
+    if (gateFlashbackQuick(message)) return { cards: [] };
+
+    // 新路径：取缓存索引 → 词表检测 → 检索 → rule 重排 → top6
     try {
-      const { buildAll } = await import('../core/index/manager.js');
-      await buildAll(fts, memoryRoot);
-      const gate = gateFlashback({ message, vocab: fts.vocabulary(), queryLimit: cfg.queryLimit });
+      const idx = await getIndex(memoryRoot);
+      const gate = gateFlashback({ message, vocab: idx.fts.vocabulary(), queryLimit: cfg.queryLimit });
       // 拦截轮不调 decide（不计窗口）；放行轮按概率+窗口上下限决定是否真闪
       if (!gate.inject || !throttle.decide(true)) return { cards: [] };
-      const hits = await search(memoryRoot, gate.queries.join(' '), cfg.cardLimit, false, null, fts);
+      const hits = await search(memoryRoot, gate.queries.join(' '), cfg.cardLimit, false, null, idx);
       return {
         cards: hits.slice(0, cfg.cardLimit).map(h => ({
           id: h.id,
@@ -194,9 +238,6 @@ export function createFlashbackCards(
       // 闪回是纯增益注入：索引构建/检索失败降级为空卡，不让异常打断宿主会话
       console.debug('[flashback] 索引或检索失败，降级为空卡:', e);
       return { cards: [] };
-    } finally {
-      // 任何路径（含异常）都关闭索引；外部 fts 由本层负责，search 不再重复关
-      fts.close();
     }
   };
 }

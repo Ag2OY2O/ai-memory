@@ -25,8 +25,9 @@ export interface DshToolDefinition {
 
 /** 宿主 ctx 契约（只列用到的能力，避免绑死内核类型） */
 export interface DshHostContext {
-  tools?: { register?: (def: DshToolDefinition, opts?: Record<string, unknown>) => void };
-  systemPrompt?: { context?: (c: { order: number; provider: () => string | null }) => void };
+  // 返回 disposer（0.3.0 内核约定）：可注销注册。旧宿主返回 void 也兼容。
+  tools?: { register?: (def: DshToolDefinition, opts?: Record<string, unknown>) => void | (() => void) };
+  systemPrompt?: { context?: (c: { order: number; provider: () => string | null }) => void | (() => void) };
 }
 
 /** 四件套 + 闪回的全部依赖 */
@@ -80,6 +81,8 @@ export interface InstallResult {
   warm: (message?: string) => Promise<string | null>;
   /** 非 user 轮/空会话：清空注入缓存，确保不闪回（与 warm(undefined) 的旧兼容路径区分） */
   clearFlashback: () => void;
+  /** 注销本层注册的工具与 context（宿主热重载/卸载时调用；不调则注册残留在 ctx 上） */
+  dispose: () => void;
 }
 
 /**
@@ -97,9 +100,11 @@ export function installSessionTools(ctx: DshHostContext, deps: AdapterDeps): Ins
   const all = [...recall, remember];
 
   const registered: string[] = [];
+  const disposers: Array<() => void> = [];
   for (const tool of all) {
     const def = asDefinition(tool, deps.isMaintenance);
-    ctx.tools?.register?.(def, { when: () => true });
+    const d = ctx.tools?.register?.(def, { when: () => true });
+    if (typeof d === 'function') disposers.push(d);
     registered.push(def.name);
   }
 
@@ -115,7 +120,8 @@ export function installSessionTools(ctx: DshHostContext, deps: AdapterDeps): Ins
   const dedup = new FlashbackDeduplicator();
   let currentText: string | null = null;
   if (ctx.systemPrompt?.context) {
-    ctx.systemPrompt.context({ order: CONTEXT_ORDER, provider: () => currentText });
+    const d = ctx.systemPrompt.context({ order: CONTEXT_ORDER, provider: () => currentText });
+    if (typeof d === 'function') disposers.push(d);
   }
   const warm = async (message?: string): Promise<string | null> => {
     if (deps.isMaintenance?.()) { currentText = null; return null; }
@@ -128,6 +134,11 @@ export function installSessionTools(ctx: DshHostContext, deps: AdapterDeps): Ins
     registered, contextInstalled: !!ctx.systemPrompt?.context, state, warm,
     // 连同判重指纹一起清：否则下一轮相同卡片会被误判「未变化」而静默不注入
     clearFlashback: () => { currentText = null; dedup.reset(); },
+    dispose: () => {
+      for (const d of disposers) { try { d(); } catch { /* 宿主已释放注册也无妨 */ } }
+      currentText = null;
+      dedup.reset();
+    },
   };
 }
 

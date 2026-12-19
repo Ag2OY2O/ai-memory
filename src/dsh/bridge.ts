@@ -19,10 +19,10 @@ export interface DshBridgeHost {
   getSessionId(): string;
   /** 当前会话消息（给证据指针回查用；序号与模型看到的编号一致） */
   getSessionMessages(): SessionMessage[];
-  /** 注册每步前钩子：fn 在该步模型调用前执行（接闪回预热） */
-  onPreStep(fn: () => Promise<void>): void;
-  /** 注册每步末钩子：fn 在该步结束后执行（接查重额度清零） */
-  onStepEnd(fn: () => void): void;
+  /** 注册每步前钩子：fn 在该步模型调用前执行（接闪回预热）；返回 disposer 可注销 */
+  onPreStep(fn: () => Promise<void>): void | (() => void);
+  /** 注册每步末钩子：fn 在该步结束后执行（接查重额度清零）；返回 disposer 可注销 */
+  onStepEnd(fn: () => void): void | (() => void);
   /** 维护结束、恢复注入时交出预存输入（宿主负责送回会话；不提供则插件保留并记日志） */
   onResumeBuffered?(entries: Array<{ at: number; sessionId?: string; index?: number; kind: string; text: string }>): void | Promise<void>;
 }
@@ -103,7 +103,8 @@ export function attachDshBridge(host: DshBridgeHost, cfg: BridgeConfig): BridgeR
       await appendJournal(root, 'warn', '预存输入已保留待递交', items.length + ' 条；原因：' + why);
     }
   };
-  host.onPreStep(async () => {
+  const hookDisposers: Array<() => void> = [];
+  const preDisposer = host.onPreStep(async () => {
     const inMaintenance = await syncMaintenance(pluginDir);
     if (inMaintenance) {
       wasMaintenance = true;
@@ -146,7 +147,17 @@ export function attachDshBridge(host: DshBridgeHost, cfg: BridgeConfig): BridgeR
     if (last?.role === 'user') await install.warm(last.content);
     else install.clearFlashback(); // 非 user 轮/空会话：不闪回，且清掉上一轮残留卡
   });
-  host.onStepEnd(() => { endFn?.(); });
+  if (typeof preDisposer === 'function') hookDisposers.push(preDisposer);
+  const endDisposer = host.onStepEnd(() => { endFn?.(); });
+  if (typeof endDisposer === 'function') hookDisposers.push(endDisposer);
 
-  return { install, dispose: () => { endFn = null; } };
+  return {
+    install,
+    dispose: () => {
+      endFn = null;
+      // 逐个注销宿主钩子（宿主返回 disposer 时），防热重载重复注册
+      for (const d of hookDisposers) { try { d(); } catch { /* 宿主已释放也无妨 */ } }
+      install.dispose();
+    },
+  };
 }

@@ -6,7 +6,7 @@
 
 [![npm](https://img.shields.io/npm/v/@ag2o/ai-memory)](https://www.npmjs.com/package/@ag2o/ai-memory)
 [![license](https://img.shields.io/npm/l/@ag2o/ai-memory)](LICENSE)
-![tests](https://img.shields.io/badge/tests-710%20passed-brightgreen)
+![tests](https://img.shields.io/badge/tests-715%20passed-brightgreen)
 
 ---
 
